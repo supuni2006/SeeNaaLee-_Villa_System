@@ -81,7 +81,7 @@ async def admin(request: Request, x_key: str = Header("")):
     return user
 
 app = FastAPI()
-app.add_middleware(CORSMiddleware, allow_origins=[os.getenv("WEB_ORIGIN","http://localhost:3000")], allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=os.getenv("WEB_ORIGIN","http://localhost:3000,http://localhost:3001").split(","), allow_methods=["*"], allow_headers=["*"])
 
 @app.get("/public/rooms")
 def free(check_in: str, check_out: str):
