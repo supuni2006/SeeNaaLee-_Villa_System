@@ -1,5 +1,8 @@
+from contextvars import ContextVar
+from fastapi import Request
+import hashlib, secrets, re
 import os, json, sqlite3, threading, datetime as dt
-from fastapi import FastAPI, HTTPException, Header, Depends, Body
+from fastapi import FastAPI, HTTPException, Header, Depends, Body, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 KEY = os.environ["ADMIN_KEY"]
@@ -13,7 +16,19 @@ def all_(k):
         return [{**json.loads(d), "id": i} for i, d in db.execute("select id,data from d where kind=?", (k,))]
 def get(k, i):
     return next((x for x in all_(k) if x["id"] == int(i)), None) or fail("Record not found")
+WHO = ContextVar("who", default="")
+def stamp(k, x):
+    if k not in ("orders", "payments"): return
+    if k == "payments":
+        if not x.get("id"): x["by"] = WHO.get()
+        return
+    t = dt.datetime.now().isoformat(timespec="minutes")
+    if not x.get("id"): x["taken_by"] = WHO.get()
+    if x.get("status") == "served" and not x.get("served_at"): x.update(served_by=WHO.get(), served_at=t)
+    if x.get("paid") and not x.get("paid_at"): x.update(paid_by=WHO.get(), paid_at=t)
+
 def save(k, x):
+    stamp(k, x)
     i = x.pop("id", None)
     with lock, db:
         if i: db.execute("update d set data=? where id=? and kind=?", (json.dumps(x), i, k))
@@ -44,8 +59,26 @@ def reserve(r):
         r.setdefault("status","booked"); r.setdefault("source","front desk"); r.setdefault("created", now())
         return save("reservations", r)
 
-def admin(x_key: str = Header("")):
-    if x_key != KEY: raise HTTPException(401, "Wrong admin key")
+SESSIONS = {}
+def hashed(password, salt): return hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), 100_000).hex()
+
+async def check(request: Request, x_key: str = Header("")):
+    if x_key == KEY: return {"role": "admin", "name": "Admin"}
+    s = next((s for s in all_("staff") if s["id"] == SESSIONS.get(x_key)), None)
+    if not s: raise HTTPException(401, "Please log in again")
+    me = {"role": "staff", "name": s["name"]}
+    call = (request.method, request.url.path)
+    if call in {("GET", p) for p in ("/me", "/places", "/menu", "/orders", "/inventory")} or call == ("POST", "/order"): return me
+    if call[1].startswith(("/bill/table/", "/pay/table/")): return me
+    if call == ("POST", "/orders"):
+        b = await request.json()
+        if set(b) == {"id", "status"} and b["status"] in ("preparing", "served"): return me
+    raise HTTPException(403, "Only the admin can do this")
+
+async def admin(request: Request, x_key: str = Header("")):
+    user = await check(request, x_key)
+    WHO.set(user["name"])
+    return user
 
 app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=[os.getenv("WEB_ORIGIN","http://localhost:3000")], allow_methods=["*"], allow_headers=["*"])
@@ -129,6 +162,40 @@ def pay(kind: str, i: str, b: dict = Body(...)):
         if kind in ("reservation","event"):
             k = kind + "s"; save(k, {**get(k, i), "paid": True})
         return save("payments", {**inv, "method": b["method"], "created": now()})
+
+@app.post("/login")
+def login(b: dict = Body(...)):
+    name = str(b.get("username", "")).strip().lower()
+    s = next((s for s in all_("staff") if s["username"] == name), None)
+    if not s or hashed(str(b.get("password", "")), s["salt"]) != s["hash"]: raise HTTPException(401, "Wrong username or password")
+    token = secrets.token_hex(24)
+    SESSIONS[token] = s["id"]
+    return {"token": token}
+
+@app.get("/me")
+def me(user: dict = Depends(admin)): return user
+
+@app.get("/places", dependencies=[Depends(admin)])
+def places(): return [t["name"] for t in all_("tables")] + ["Room " + r["room"] for r in all_("reservations") if r["status"] == "in"]
+
+@app.get("/staff-accounts", dependencies=[Depends(admin)])
+def staff_list(): return [{k: s[k] for k in ("id", "name", "username")} for s in all_("staff")]
+
+@app.post("/staff-accounts", dependencies=[Depends(admin)])
+def staff_add(b: dict = Body(...)):
+    name, user, pw = str(b.get("name", "")).strip(), str(b.get("username", "")).strip().lower(), str(b.get("password", ""))
+    if not name or not re.fullmatch(r"[a-z0-9]{3,20}", user): fail("Enter a name, and a username of 3 to 20 letters or numbers")
+    if len(pw) < 6: fail("Password needs at least 6 characters")
+    with lock:
+        if any(s["username"] == user for s in all_("staff")): fail("That username is taken")
+        salt = secrets.token_hex(16)
+        save("staff", {"name": name, "username": user, "salt": salt, "hash": hashed(pw, salt)})
+    return {"ok": True}
+
+@app.post("/staff-accounts/{i}/remove", dependencies=[Depends(admin)])
+def staff_remove(i: int):
+    with lock, db: db.execute("delete from d where id=? and kind='staff'", (i,))
+    return {"ok": True}
 
 @app.get("/{kind}", dependencies=[Depends(admin)])
 def index(kind: str): return all_(kind) if kind in KINDS else fail("Unknown list")
