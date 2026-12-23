@@ -2,7 +2,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { downloadBill } from '../billPdf';
-import Receipt from '../receipt';
 const rs = n => 'Rs. ' + n.toLocaleString(undefined, { minimumFractionDigits: 2 });
 const css = `
 .bcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:20px;margin:0 0 24px;perspective:900px}
@@ -53,18 +52,18 @@ export default function Billing() {
     const text = `SeeNaaLee Villa invoice\n${b.name}\n` + openItems(ref).map(i => `${i.qty} x ${i.name}: ${rs(i.qty * i.price)}\n`).join('') + lines.map(l => `${l[0]}: ${rs(l[1])}`).join('\n') + '\nThank you for staying with us!';
     window.open(`https://wa.me/${p}?text=${encodeURIComponent(text)}`);
   }
-  return <>{b && <Receipt name={b.name} bill={b}/>}<style>{css}</style><h1>Billing and payments</h1>
+  return <><style>{css}</style><h1>Billing and payments</h1>
     <div className="bcards">{cards.map(([k, icon, color]) => <button key={k} className={tab === k ? 'bcard active' : 'bcard'} style={{ background: color }} aria-pressed={tab === k} onClick={() => choose(k)}>
       <span>{icon} {k}</span><strong>{busy ? '…' : groups[k].length}</strong><small>{rs(sum(groups[k]))}</small></button>)}</div>
     {tab !== 'paid' ? <select value={ref} onChange={e => pick(e.target.value).catch(x => setMsg(x.message))}><option value="">Choose a {tab} bill</option>{groups[tab].map(x => <option key={x.v} value={x.v}>{x.label} ({rs(x.total)})</option>)}</select>
       : paid.map(x => <section className="card invoice" key={x.id}><p><b>{x.name}</b><br /><small>{x.method}, {x.created.replace('T', ' ')}</small></p>
         {itemRows(paidItems(x))}{x.room > 0 && <p className="row">Room charges<span>{rs(x.room)}</span></p>}{x.hall > 0 && <p className="row">Hall charges<span>{rs(x.hall)}</span></p>}
-        {x.fnb > 0 && !paidItems(x).length && <p>Item details were not recorded for this bill.</p>}<p className="row">Total paid<b>{rs(x.total)}</b></p></section>)}
+        {x.fnb > 0 && !paidItems(x).length && <p>Item details were not recorded for this bill.</p>}<p className="row">Total paid<b>{rs(x.total)}</b></p><button onClick={() => downloadBill(x.name, x)}>Download PDF</button></section>)}
     {tab !== 'paid' && !b && groups[tab].map(x => <section className="card invoice" key={x.v}><p><b>{x.label}</b></p>{itemRows(openItems(x.v))}
       <p className="row">Total with charges<b>{rs(x.total)}</b></p><button onClick={() => pick(x.v).catch(e => setMsg(e.message))}>Open bill</button></section>)}
     {!busy && !groups[tab].length && <p>No {tab} bills.</p>}
     {!b && <p>{msg}</p>}
     {b && <section className="card invoice"><h2><img src="/logo.png" alt="" />SeeNaaLee Villa invoice</h2><p>{b.name}</p>{itemRows(openItems(ref))}{lines.map(([l, v]) => <p className="row" key={l}>{l}<b>{rs(v)}</b></p>)}
       <select value={method} onChange={e => setMethod(e.target.value)}><option>cash</option><option>card</option><option>bank</option></select>
-      <button onClick={pay} disabled={!b.total}>Record payment</button><button onClick={shareText}>Send text on WhatsApp</button><button onClick={() => print()}>Print</button><button disabled={!b.total} onClick={() => downloadBill(b.name, b)}>Download PDF</button><p>{msg}</p></section>}</>;
+      <button onClick={pay} disabled={!b.total}>Record payment</button><button onClick={shareText}>Send text on WhatsApp</button><button disabled={!b.total} onClick={() => downloadBill(b.name, b)}>Download PDF</button><p>{msg}</p></section>}</>;
 }

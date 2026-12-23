@@ -6,7 +6,7 @@ export function makePdf(name, bill, logo) {
   d.addImage(logo, 'PNG', 105 - size.width * k / 2, 11.4, size.width * k, size.height * k);
   d.setFont('helvetica', 'normal').setFontSize(23).text('SeeNaaLee Villa', 105, 57, { align: 'center' });
   const row = (a, b, y) => { d.text(a, L, y); d.text(b, R, y, { align: 'right' }); };
-  d.setFontSize(14); row('Invoice for ' + name, new Date().toLocaleString('en-GB'), 74);
+  d.setFontSize(14); row('Invoice for ' + name, new Date(bill.created || Date.now()).toLocaleString('en-GB'), 74);
   d.setLineWidth(0.3).line(L, 79.5, R, 79.5);
   let y = 93.7;
   [['Room charges', bill.room], ['Hall charges', bill.hall], ['Food and beverage', bill.fnb], ['Service charge (10%)', bill.service], ['Taxes', bill.tax]]
