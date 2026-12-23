@@ -85,6 +85,7 @@ async def check(request: Request, x_key: str = Header("")):
     call = (request.method, request.url.path)
     if call in {("GET", p) for p in ("/me", "/places", "/bill-cards", "/menu", "/orders", "/inventory")} or call == ("POST", "/order"): return me
     if call[1].startswith(("/bill/table/", "/pay/table/")): return me
+    if call == ("GET", "/reservations") or (call == ("POST", "/reservations") and "id" not in await request.json()): return me
     if call == ("POST", "/orders"):
         b = await request.json()
         if set(b) == {"id", "status"} and b["status"] in ("preparing", "served"): return me
@@ -259,6 +260,11 @@ def index(kind: str): return all_(kind) if kind in KINDS else fail("Unknown list
 def upsert(kind: str, x: dict = Body(...)):
     if kind not in KINDS - {"orders","payments"} and not (kind=="orders" and x.get("id")): fail("Not allowed")
     with lock:
+        if kind == "reservations":
+            x.pop("by", None)
+            if not x.get("id"):
+                if WHO.get() != "Admin": x = {k: x[k] for k in ("guest","phone","room","check_in","check_out","source") if k in x}
+                x["by"] = WHO.get()
         if x.get("id"): x = {**get(kind, x["id"]), **x}
         if kind == "reservations": return reserve(x)
         if kind == "events":
