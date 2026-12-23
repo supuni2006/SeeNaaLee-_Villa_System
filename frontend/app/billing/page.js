@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import Receipt from '../receipt';
 const rs = n => 'Rs. ' + n.toLocaleString(undefined, { minimumFractionDigits: 2 });
 const css = `
 .bcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:20px;margin:0 0 24px;perspective:900px}
@@ -51,7 +52,7 @@ export default function Billing() {
     const text = `SeeNaaLee Villa invoice\n${b.name}\n` + openItems(ref).map(i => `${i.qty} x ${i.name}: ${rs(i.qty * i.price)}\n`).join('') + lines.map(l => `${l[0]}: ${rs(l[1])}`).join('\n') + '\nThank you for staying with us!';
     window.open(`https://wa.me/${p}?text=${encodeURIComponent(text)}`);
   }
-  return <><style>{css}</style><h1>Billing and payments</h1>
+  return <>{b && <Receipt name={b.name} bill={b}/>}<style>{css}</style><h1>Billing and payments</h1>
     <div className="bcards">{cards.map(([k, icon, color]) => <button key={k} className={tab === k ? 'bcard active' : 'bcard'} style={{ background: color }} aria-pressed={tab === k} onClick={() => choose(k)}>
       <span>{icon} {k}</span><strong>{busy ? '…' : groups[k].length}</strong><small>{rs(sum(groups[k]))}</small></button>)}</div>
     {tab !== 'paid' ? <select value={ref} onChange={e => pick(e.target.value).catch(x => setMsg(x.message))}><option value="">Choose a {tab} bill</option>{groups[tab].map(x => <option key={x.v} value={x.v}>{x.label} ({rs(x.total)})</option>)}</select>

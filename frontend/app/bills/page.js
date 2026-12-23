@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import Receipt from '../receipt';
 const rs = n => 'Rs. ' + n.toLocaleString(undefined, { minimumFractionDigits: 2 });
 export default function Bills() {
   const [orders, setOrders] = useState([]), [bill, setBill] = useState(), [phone, setPhone] = useState(''), [method, setMethod] = useState('cash'), [msg, setMsg] = useState('');
@@ -24,7 +25,7 @@ export default function Bills() {
     try { await api('/pay/table/' + encodeURIComponent(bill.place), { method }); setBill({ ...bill, paid: true }); setMsg(`Bill completed for ${bill.place}`); load(); }
     catch (e) { setMsg(e.message); }
   }
-  return <><h1>Bills</h1>
+  return <>{bill && <Receipt name={bill.place} bill={bill}/>}<h1>Bills</h1>
     <section className="card noprint"><h2>Unpaid tables</h2>{!tables.length && <p>No unpaid bills.</p>}
       {tables.map(t => { const waiting = unpaid.some(o => o.place === t && o.status !== 'served'); return <p className="row" key={t}><b>{t}</b>{waiting ? <small>Serve all orders first</small> : <button onClick={() => view(t)}>View bill</button>}</p>; })}</section>
     <p>{msg}</p>
