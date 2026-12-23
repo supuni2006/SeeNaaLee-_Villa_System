@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '../api';
+import { downloadBill } from '../billPdf';
 const list = o => o.items.map(i => `${i.qty}× ${i.name}`).join(', ');
 const rs = n => 'Rs. ' + n.toLocaleString(undefined, { minimumFractionDigits: 2 });
 export default function StaffPanel() {
@@ -32,7 +33,7 @@ export default function StaffPanel() {
       {bill && <div className="invoice"><h2>Bill for {bill.place}</h2>
         {[['Food and beverage', bill.fnb], ['Service charge (10%)', bill.service], ['Taxes', bill.tax], ['Total', bill.total]].filter(l => l[1]).map(([l, v]) => <p className="row" key={l}>{l}<b>{rs(v)}</b></p>)}
         <select value={method} onChange={e => setMethod(e.target.value)}><option>cash</option><option>card</option><option>bank</option></select>
-        <button onClick={pay}>Complete bill</button><button onClick={() => setBill()}>Close</button></div>}</section>
+        <button onClick={pay}>Complete bill</button><button onClick={() => downloadBill(bill.place, bill)}>Download PDF</button><button onClick={() => setBill()}>Close</button></div>}</section>
     <section className="card"><h2>Completed orders</h2>{!done.length && <p>Nothing completed yet.</p>}
       {done.map(o => <p className="row" key={o.id}><span><b>{o.place}</b> {list(o)}<br/><small>Taken by {o.taken_by || 'Unknown'} {o.created.replace('T', ' ')}<br/>Served by {o.served_by || 'Unknown'} {o.served_at?.replace('T', ' ')}</small></span><b>{o.paid ? 'Paid' : 'Not paid'}</b></p>)}</section></>;
 }

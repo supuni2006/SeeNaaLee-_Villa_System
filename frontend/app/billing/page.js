@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { downloadBill } from '../billPdf';
 import Receipt from '../receipt';
 const rs = n => 'Rs. ' + n.toLocaleString(undefined, { minimumFractionDigits: 2 });
 const css = `
@@ -65,5 +66,5 @@ export default function Billing() {
     {!b && <p>{msg}</p>}
     {b && <section className="card invoice"><h2><img src="/logo.png" alt="" />SeeNaaLee Villa invoice</h2><p>{b.name}</p>{itemRows(openItems(ref))}{lines.map(([l, v]) => <p className="row" key={l}>{l}<b>{rs(v)}</b></p>)}
       <select value={method} onChange={e => setMethod(e.target.value)}><option>cash</option><option>card</option><option>bank</option></select>
-      <button onClick={pay} disabled={!b.total}>Record payment</button><button onClick={shareText}>Send text on WhatsApp</button><button onClick={() => print()}>Print</button><p>{msg}</p></section>}</>;
+      <button onClick={pay} disabled={!b.total}>Record payment</button><button onClick={shareText}>Send text on WhatsApp</button><button onClick={() => print()}>Print</button><button disabled={!b.total} onClick={() => downloadBill(b.name, b)}>Download PDF</button><p>{msg}</p></section>}</>;
 }
