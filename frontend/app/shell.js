@@ -1,4 +1,5 @@
 'use client';
+import Profile from './profile';
 import { Fragment, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -25,12 +26,12 @@ export default function Shell({ children }) {
   const signIn = u => { sessionStorage.setItem('role', u.role); setUser(u); };
   const out = () => { sessionStorage.clear(); setUser(); };
   useEffect(() => { if (sessionStorage.getItem('key')) api('/me').then(signIn).catch(out); }, []);
-  const staff = user?.role === 'staff', blocked = staff && !['/staff', '/pos', '/bills'].includes(path);
+  const staff = user?.role === 'staff', blocked = staff && !['/staff', '/reservations', '/pos', '/bills'].includes(path);
   useEffect(() => { if (blocked && path !== '/book') window.location.replace('/staff'); }, [blocked, path]);
   const [openGroup, setOpenGroup] = useState(null);
   if (path === '/book') return children;
   if (!user) return <Login onDone={signIn}/>;
-  const nav = staff ? [['staff', '📋 My dashboard'], ['pos', '🍴 Restaurant and bar POS'], ['bills', '🧾 Bills']] : NAV;
+  const nav = staff ? [['staff', '📋 My dashboard'], ['reservations', '📅 Reservations'], ['pos', '🍴 Restaurant and bar POS'], ['bills', '🧾 Bills']] : NAV;
   return <div className="app"><aside><Logo/>
     {nav.map(([h, l]) => {
       const group = !staff && GROUPS.find(g => g[1].includes(h));
@@ -41,5 +42,5 @@ export default function Shell({ children }) {
         <Link href={'/' + h} className={(path === '/' + h ? 'on' : '') + (open ? '' : ' closed')}>{l}</Link></Fragment>;
     })}
     {!staff && <a href="/book" target="_blank">🌐 Online booking</a>}
-    <button onClick={out}>Log out</button></aside><main>{blocked ? null : children}</main></div>;
+    <Profile user={user} /><button onClick={out}>Log out</button></aside><main>{blocked ? null : children}</main></div>;
 }
