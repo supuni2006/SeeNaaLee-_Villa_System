@@ -66,7 +66,7 @@ async def check(request: Request, x_key: str = Header("")):
     if x_key == KEY: return {"role": "admin", "name": "Admin"}
     s = next((s for s in all_("staff") if s["id"] == SESSIONS.get(x_key)), None)
     if not s: raise HTTPException(401, "Please log in again")
-    me = {"role": "staff", "name": s["name"]}
+    me = {"role": "staff", "name": s["name"], "id": s["id"]}
     call = (request.method, request.url.path)
     if call in {("GET", p) for p in ("/me", "/places", "/menu", "/orders", "/inventory")} or call == ("POST", "/order"): return me
     if call[1].startswith(("/bill/table/", "/pay/table/")): return me
@@ -204,7 +204,12 @@ def index(kind: str): return all_(kind) if kind in KINDS else fail("Unknown list
 def upsert(kind: str, x: dict = Body(...)):
     if kind not in KINDS - {"orders","payments"} and not (kind=="orders" and x.get("id")): fail("Not allowed")
     with lock:
+        to = x.pop("pass_to", None) if kind == "orders" else None
         if x.get("id"): x = {**get(kind, x["id"]), **x}
+        if to:
+            s = next((s for s in all_("staff") if s["id"] == int(to)), None) or fail("No such staff member")
+            if x["status"] == "served": fail("This order is already served")
+            x["passes"] = x.get("passes", []) + [{"staff_id": s["id"], "name": s["name"], "by": WHO.get(), "at": now()}]
         if kind == "reservations": return reserve(x)
         if kind == "events":
             if any(e["hall"]==x["hall"] and e["date"]==x["date"] and e["id"]!=x.get("id") for e in all_("events")): fail("Hall is already booked that day")

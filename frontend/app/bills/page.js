@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { downloadBill } from '../billPdf';
 const rs = n => 'Rs. ' + n.toLocaleString(undefined, { minimumFractionDigits: 2 });
 export default function Bills() {
   const [orders, setOrders] = useState([]), [bill, setBill] = useState(), [phone, setPhone] = useState(''), [method, setMethod] = useState('cash'), [msg, setMsg] = useState('');
@@ -32,6 +33,6 @@ export default function Bills() {
       {bill.items.map((i, n) => <p className="row" key={n}>{i.qty}× {i.name}<span>{rs(i.qty * i.price)}</span></p>)}
       {totals.map(([l, v]) => <p className="row" key={l}>{l}<b>{rs(v)}</b></p>)}
       <label className="noprint">Customer phone<input type="tel" placeholder="07X XXX XXXX" value={phone} onChange={e => setPhone(e.target.value)}/></label>
-      <button onClick={send}>Send on WhatsApp</button><button onClick={() => print()}>Print</button>
+      <button onClick={send}>Send on WhatsApp</button><button onClick={() => downloadBill(bill.place, bill)}>Download PDF</button>
       {!bill.paid && <><select value={method} onChange={e => setMethod(e.target.value)}><option>cash</option><option>card</option><option>bank</option></select><button onClick={pay}>Complete bill</button></>}</section>}</>;
 }

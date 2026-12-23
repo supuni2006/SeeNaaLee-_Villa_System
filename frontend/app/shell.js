@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { api } from './api';
 import Login from './login';
+import Notice from './notice';
 const NAV = [['','🏠 Dashboard'],['rooms','🛏 Room management'],['reservations','📅 Reservations'],['guest-services','👥 Guest services'],['pos','🍴 Restaurant and bar POS'],['events','🥂 Function hall'],['inventory','📦 Inventory'],['drinks','🥤 Soft drink stock'],['billing','💳 Billing and payments'],['reports','📊 Reports'],['activity','🕒 Staff activity'],['team','🧑‍🍳 Staff members'],['staff','📋 Staff panel'],['settings','⚙ Settings']];
 const Logo = () => <div className="logo"><img src="/logo.png" alt="" />SeeNaaLee<small>VILLA</small></div>;
 export default function Shell({ children }) {
@@ -20,5 +21,5 @@ export default function Shell({ children }) {
   return <div className="app"><aside><Logo/>
     {nav.map(([h, l]) => <Link key={h} href={'/' + h} className={path === '/' + h ? 'on' : ''}>{l}</Link>)}
     {!staff && <a href="/book" target="_blank">🌐 Online booking</a>}
-    <button onClick={out}>Log out</button></aside><main>{blocked ? null : children}</main></div>;
+    <button onClick={out}>Log out</button></aside>{staff && <Notice me={user.id}/>}<main>{blocked ? null : children}</main></div>;
 }
