@@ -11,7 +11,7 @@ export default function Billing() {
   const [view, setView] = useState('pending'), [ref, setRef] = useState(''), [bill, setBill] = useState(), [method, setMethod] = useState('cash'), [msg, setMsg] = useState('');
   const load = () => Promise.all(['orders', 'payments', 'purchases', 'reservations', 'events', 'expenses'].map(k => api('/' + k)))
     .then(([orders, pays, buys, res, events, costs]) => setData({ orders, pays, buys, res, events, costs })).catch(e => setMsg(e.message));
-  async function pick(v) { setRef(v); setMsg(''); try { setBill(await api('/bill/' + v)); } catch (e) { setMsg(e.message); } }
+  async function pick(v) { setRef(v); setMsg(''); if (v.startsWith('table/')) { setBill(); setTimeout(() => document.querySelector('.bills')?.scrollIntoView({ behavior: 'smooth' }), 800); return; } try { setBill(await api('/bill/' + v)); } catch (e) { setMsg(e.message); } }
   useEffect(() => {
     load(); const t = setInterval(load, 10000);
     const q = new URLSearchParams(window.location.search).get('bill'); if (q) pick(q);
@@ -27,8 +27,7 @@ export default function Billing() {
   });
   const unpaid = [
     ...res.filter(r => !r.paid && r.status !== 'cancelled').map(r => [`reservation/${r.id}`, `Room ${r.room}, ${r.guest}`]),
-    ...events.filter(e => !e.paid).map(e => [`event/${e.id}`, `Event, ${e.client}`]),
-    ...[...new Set(orders.filter(o => !o.paid && !o.res).map(o => o.place))].map(p => [`table/${p}`, p])];
+    ...events.filter(e => !e.paid).map(e => [`event/${e.id}`, `Event, ${e.client}`])];
   const lines = bill ? [['Room charges', bill.room], ['Hall charges', bill.hall], ['Food and beverage', bill.fnb], ['Service charge (10%)', bill.service], ['Taxes', bill.tax], ['Total', bill.total]].filter(l => l[1] || l[0] === 'Total') : [];
   async function pay() {
     if (!confirm(`Record ${rs(bill.total)} paid by ${method}?`)) return;
@@ -45,7 +44,7 @@ export default function Billing() {
     <section className="card noprint" id="list"><h2>{cards.find(c => c[0] === view)[1]}</h2>{!rows.length && <p>Nothing here yet.</p>}
       {rows.slice().reverse().slice(0, 50).map(x => view === 'paid'
         ? <p className="row" key={x.id}><span>#{String(x.no).padStart(2, '0')} <b>{x.name}</b>, {rs(x.total)}, {x.method}<br/><small>{when(x.created)}{x.by && ` by ${x.by}`}</small></span><b>Paid</b></p>
-        : <p className="row" key={x.id}><span>#{String(x.no).padStart(2, '0')} <b>{x.place}</b> {x.customer} {x.items.map(i => `${i.qty}× ${i.sub ? i.sub + ' - ' : ''}${i.name}`).join(', ')}, {rs(x.items.reduce((a, i) => a + i.qty * i.price, 0))}<br/><small>{when(x.created)}{(x.served_by || x.assigned_to || x.taken_by) && `, ${x.served_by || x.assigned_to || x.taken_by}`}</small></span>
+        : <p className="row" key={x.id}><span>#{String(x.no).padStart(2, '0')} <b>{x.place}</b> {x.customer} {x.items.map(i => `${i.qty}× ${i.sub || i.name}`).join(', ')}, {rs(x.items.reduce((a, i) => a + i.qty * i.price, 0))}<br/><small>{when(x.created)}{(x.served_by || x.assigned_to || x.taken_by) && `, ${x.served_by || x.assigned_to || x.taken_by}`}</small></span>
           {x.paid ? <b>Paid</b> : <button onClick={() => pick(x.res ? `reservation/${x.res}` : `table/${x.place}`)}>Go to bill</button>}</p>)}</section>
     <div className="two noprint">{periods.map(p => <section className="card lift" key={p.label}><h2>{p.label}</h2>
       {[[`Money received (${p.count} bills)`, p.got], ['Taxes', p.tax], ['Purchases', p.spent], ['Expenses', p.other]].map(([l, v]) => <p className="row" key={l}>{l}<b>{rs(v)}</b></p>)}

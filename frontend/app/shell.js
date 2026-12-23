@@ -5,8 +5,8 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { api } from './api';
 import Login from './login';
-const NAV = [['','🏠 Dashboard'],['rooms','🛏 Room management'],['reservations','📅 Reservations'],['pos','🍴 Restaurant and bar POS'],['events','🥂 Function hall'],['categories','🗂 Menu categories'],['inventory','📦 Inventory'],['drinks','🥤 Soft drink stock'],['billing','💳 Billing and payments'],['expenses','💸 Expenses'],['reports','📊 Reports'],['activity','🕒 Staff activity'],['team','🧑‍🍳 Staff members'],['staff','📋 Staff panel'],['settings','⚙ Settings']];
-const GROUPS = [['Rooms', ['rooms', 'reservations']], ['Restaurant and events', ['pos', 'events']], ['Stock', ['categories', 'inventory', 'drinks']], ['Money', ['billing', 'expenses', 'reports']], ['Staff', ['activity', 'team', 'staff']]];
+const NAV = [['','🏠 Dashboard'],['rooms','🛏 Room management'],['reservations','📅 Reservations'],['pos','🍴 Restaurant and bar POS'],['events','🥂 Function hall'],['outsourcing','🚚 Outsourcing'],['inventory','📦 Inventory'],['drinks','🥤 Soft drink stock'],['billing','💳 Billing and payments'],['expenses','💸 Expenses'],['reports','📊 Reports'],['activity','🕒 Staff activity'],['team','🧑‍🍳 Staff members'],['staff','📋 Staff panel'],['settings','⚙ Settings']];
+const GROUPS = [['Rooms', ['rooms', 'reservations']], ['Restaurant and events', ['pos', 'events', 'outsourcing']], ['Stock', ['inventory', 'drinks']], ['Money', ['billing', 'expenses', 'reports']], ['Staff', ['activity', 'team', 'staff']]];
 import SearchBar from './search';
 const Logo = () => <div className="logo"><img src="/logo.png" alt="" />SeeNaaLee<small>VILLA</small></div>;
 export default function Shell({ children }) {

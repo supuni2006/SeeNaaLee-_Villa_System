@@ -152,7 +152,7 @@ def order(b: dict = Body(...)):
         customer = str(b.get("customer", "")).strip()[:60]
         assign = b.get("assign", "") if WHO.get() == "Admin" else ""
         if assign and not any(s["name"] == assign for s in all_("staff")): fail("Choose a staff member")
-        groups = {}
+        groups, ticket = {}, secrets.token_hex(6)
         for i, q in b["items"].items():
             m, q = menu[int(i)], int(q)
             if q < 1: fail("Quantity must be at least 1")
@@ -162,11 +162,11 @@ def order(b: dict = Body(...)):
             for it in items:
                 s = next((x for x in all_("inventory") if x["name"] == it["stock"]), None)
                 if s: s["qty"] = float(s["qty"]) - it["qty"]; save("inventory", s)
-            save("orders", {"customer": customer, "assigned_to": assign, "type": cat, "place": b["place"], "res": res and res["id"], "items": items,
+            save("orders", {"ticket": ticket, "customer": customer, "assigned_to": assign, "type": cat, "place": b["place"], "res": res and res["id"], "items": items,
               "covers": int(b.get("covers") or 0) if n == 0 else 0, "status": "new", "paid": False, "created": now()})
     return {"ok": True}
 
-def bill(kind, i):
+def bill(kind, i, ids=None):
     if kind == "reservation":
         r = get("reservations", i)
         room = 0 if r.get("paid") else r["nights"] * float(r["rate"])
@@ -176,9 +176,10 @@ def bill(kind, i):
         e = get("events", i); room, orders, name, phone = 0, [], e["client"], e["phone"]
     else:
         room, orders, name, phone = 0, [o for o in all_("orders") if o["place"] == i and not o["res"] and not o["paid"]], i, ""
+    if ids: orders = [o for o in orders if o["id"] in ids]
     hall = float(e["amount"]) if kind == "event" and not e.get("paid") else 0
     fnb = sum(x["qty"]*x["price"] for o in orders for x in o["items"])
-    service = round((room+fnb+hall) * .10, 2)
+    service = 0 if kind == "table" and i.startswith("Outsourcing") else round((room+fnb+hall) * .10, 2)
     tax = round((room+fnb+hall+service) * float(os.getenv("TAX_PERCENT","0"))/100, 2)
     return {"name": name, "phone": phone, "room": room, "hall": hall, "fnb": fnb, "service": service, "tax": tax,
             "total": room+hall+fnb+service+tax}, orders
@@ -189,7 +190,7 @@ def show_bill(kind: str, i: str): return bill(kind, i)[0]
 @app.post("/pay/{kind}/{i}", dependencies=[Depends(admin)])
 def pay(kind: str, i: str, b: dict = Body(...)):
     with lock:
-        inv, orders = bill(kind, i)
+        inv, orders = bill(kind, i, b.get("ids"))
         if inv["total"] <= 0: fail("Nothing to pay")
         for o in orders: save("orders", {**o, "paid": True})
         if kind in ("reservation","event"):
@@ -237,16 +238,16 @@ def bill_cards(user: dict = Depends(admin)):
     for o in all_("orders") + all_("cancelled"):
         paid = (o.get("paid_at") or f"old{o['id']}") if o["paid"] else ""
         if o.get("cancelled_at"): paid = "x" + o["cancelled_at"]
-        groups.setdefault((o.get("res"), o["place"], paid), []).append(o)
+        groups.setdefault((o.get("res"), o["place"], paid, o["id"]), []).append(o)
     guests = {r["id"]: (r["guest"], r["phone"]) for r in all_("reservations")}
     cards = []
-    for (res, place, paid), rows in groups.items():
+    for (res, place, paid, ticket), rows in groups.items():
         if user["role"] == "staff" and not any(user["name"] in (o.get("taken_by"), o.get("assigned_to"), o.get("served_by")) for o in rows): continue
         fnb = sum(i["qty"] * i["price"] for o in rows for i in o["items"])
-        service = round(fnb * .10, 2)
+        service = 0 if place.startswith("Outsourcing") else round(fnb * .10, 2)
         tax = round((fnb + service) * float(os.getenv("TAX_PERCENT", "0")) / 100, 2)
         guest, phone = guests.get(res, ("", ""))
-        cards.append({"key": f"{res}-{place}-{paid}", "place": place, "room": bool(res), "paid": bool(paid) and not paid.startswith("x"), "cancelled": paid.startswith("x"), "ids": [o["id"] for o in rows],
+        cards.append({"key": f"{res}-{place}-{paid}-{ticket}", "place": place, "room": bool(res), "paid": bool(paid) and not paid.startswith("x"), "cancelled": paid.startswith("x"), "ids": [o["id"] for o in rows],
             "ready": all(o["status"] == "served" for o in rows),
             "time": paid.lstrip("x") if paid and not paid.startswith("old") else max(o["created"] for o in rows),
             "customer": ", ".join(sorted({o.get("customer") for o in rows if o.get("customer")})) or guest, "phone": phone,
@@ -294,7 +295,9 @@ def upsert(kind: str, x: dict = Body(...)):
             if not x["name"]: fail("Enter a name")
             if any(c["name"].lower() == x["name"].lower() and c["parent"] == x["parent"] for c in all_(kind)): fail("That name already exists")
             x["queue"] = queue_of(x["parent"]) if x["parent"] else x.get("queue", "food")
-        if kind == "menu" and x.get("group"): x["category"] = queue_of(x["group"])
+        if kind == "menu":
+            x["group"] = x.get("group") or ("Food" if x.get("category") == "food" else "Soft drinks")
+            x["category"] = queue_of(x["group"])
         y = save(kind, x)
         if sell:
             m = next((m for m in all_("menu") if m["name"].lower() == y["name"].lower()), {})

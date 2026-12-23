@@ -12,7 +12,7 @@ export async function makeInvoice(c) {
   let y = 93.7;
   (c.items || []).forEach(i => {
     if (y > 250) { d.addPage(); y = 25; }
-    row(`${i.qty} x ${i.sub ? i.sub + ' - ' : ''}${i.name}`, money(i.qty * i.price), y); y += 8;
+    row(`${i.qty} x ${i.sub || i.name}`, money(i.qty * i.price), y); y += 8;
   });
   if (y > 220) { d.addPage(); y = 25; } else y += 6;
   [['Food and beverage', c.fnb], ['Service charge (10%)', c.service], ['Taxes', c.tax]]

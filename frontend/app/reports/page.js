@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { downloadReport } from '../reportPdf';
 import { api } from '../api';
+import TableProfit from '../tableprofit';
 const iso = d => d.toLocaleDateString('en-CA');
 const at = day => new Date(day + 'T12:00');
 const rs = n => 'Rs. ' + (+n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
@@ -29,17 +30,11 @@ export default function Reports() {
     const r = range(kind, start), inside = d => d >= r[0] && d <= r[1];
     const pays = data.pays.filter(x => inside(dayOf(x.created))), buys = data.buys.filter(x => inside(dayOf(x.created)));
     const costs = data.costs.filter(x => inside(x.date)), cancelled = data.cancelled.filter(x => inside(dayOf(x.time)));
-    const got = sum(pays, 'total'), tax = sum(pays, 'tax'), bought = sum(buys, 'cost'), spent = sum(costs, 'amount');
-    const summary = [['Money received', got], ['Cash', sum(pays.filter(p => p.method === 'cash'), 'total')], ['Card', sum(pays.filter(p => p.method === 'card'), 'total')], ['Bank', sum(pays.filter(p => p.method === 'bank'), 'total')],
-      ['Service charge included', sum(pays, 'service')], ['Taxes included', tax], ['Purchases', bought], ['Expenses', spent], ['Estimated profit', got - tax - bought - spent]];
-    const sections = [
-      ['Paid bills', pays.map(p => [when(p.created), p.name, p.method, p.by || '-', rs(p.total)])],
-      ['Purchases', buys.map(p => [when(p.created), p.item, `Qty ${p.qty}`, p.supplier || '-', rs(p.cost)])],
-      ['Expenses', costs.map(x => [x.date, x.type, x.note || '-', rs(x.amount)])],
-      ['Cancelled orders', cancelled.map(c => [when(c.time), c.place, c.nos.map(n => '#' + n).join(' '), rs(c.total)])]];
-    return { r, got, profit: got - tax - bought - spent, count: pays.length, summary, sections };
+    const got = sum(pays, 'total');
+    const sections = [['Bills', pays.map(p => [when(p.created), p.name, rs(p.total)])]];
+    return { r, got, count: pays.length, pays, summary: [['Total', got]], sections };
   }
-  const days = [today, ...data.pays.map(x => dayOf(x.created)), ...data.buys.map(x => dayOf(x.created)), ...data.costs.map(x => x.date), ...data.cancelled.map(x => dayOf(x.time))].filter(Boolean);
+  const days = [today, ...data.pays.map(x => dayOf(x.created))].filter(Boolean);
   const starts = [...new Set(days.map(d => range(kind, d)[0]))].sort().reverse();
   const current = starts.includes(sel) ? sel : range(kind, today)[0];
   const open = report(current);
@@ -51,6 +46,9 @@ export default function Reports() {
     <div className="deck" style={{ marginTop: 16 }}>{starts.map(s => { const x = report(s), now = x.r[0] <= today && today <= x.r[1];
       return <button key={s} className={'tile' + (s === current ? ' active' : '')} style={{ '--c': now ? '#379873' : '#3e6381' }} onClick={() => setSel(s)}>
         <span>{title(kind, x.r)}</span><br/><small>{kind === 'daily' ? x.r[0] : `${x.r[0]} to ${x.r[1]}`}{now ? ' (in progress)' : ''}</small>
-        <b style={{ fontSize: 24 }}>{rs(x.got)}</b><small>{x.count} paid bills, profit {rs(x.profit)}</small></button>; })}</div>
-    <section className="card"><h2>{title(kind, open.r)}</h2><p>{open.r[0]} 00:00 to {open.r[1]} 23:59</p><button onClick={pdf}>Download PDF</button></section></>;
+        <b style={{ fontSize: 24 }}>{rs(x.got)}</b><small>{x.count} paid bills</small></button>; })}</div>
+    <section className="card"><h2>{title(kind, open.r)}</h2><p>{open.r[0]} 00:00 to {open.r[1]} 23:59</p><button onClick={pdf}>Download PDF</button>
+      <div className="scroll"><table><thead><tr><th>Date and time</th><th>Table</th><th>Bill</th></tr></thead><tbody>{open.pays.map(p => <tr key={p.id}><td>{when(p.created)}</td><td>{p.name}</td><td>{rs(p.total)}</td></tr>)}</tbody></table></div>
+      <p><b>Total: {rs(open.got)}</b></p></section>
+    <TableProfit from={open.r[0]} to={open.r[1]}/></>;
 }

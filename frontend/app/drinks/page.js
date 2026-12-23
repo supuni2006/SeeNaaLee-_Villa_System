@@ -1,12 +1,15 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import CatPick from '../catpick';
+import MenuCats from '../menucats';
 const iso = d => d.toLocaleDateString('en-CA');
 const rs = n => 'Rs. ' + n.toLocaleString(undefined, { maximumFractionDigits: 2 });
 const add = (list, fn) => list.reduce((a, x) => a + fn(x), 0);
 const isBeer = x => x.type === 'alcohol' || (/beer|lager|stout/i.test(x.name) && !/ginger/i.test(x.name));
 const newItem = { type: 'soft drink', name: '', qty: '', reorder_at: '', buy_price: '', price: '', supplier: '' };
 export default function Drinks() {
+  const [ver, setVer] = useState(0);
   const [inv, setInv] = useState([]), [buys, setBuys] = useState([]), [orders, setOrders] = useState([]);
   const [f, setF] = useState(newItem), [r, setR] = useState({ item: '', qty: '', supplier: '', unit_cost: '' });
   const [date, setDate] = useState(iso(new Date())), [msg, setMsg] = useState('');
@@ -56,7 +59,7 @@ export default function Drinks() {
       return <div key={group}><h2>{group}</h2><div className="stats">{[['Spent today', p => day(p) === today, '#3e6381'], ['Spent this week', p => day(p) >= iso(mon) && day(p) <= today, '#379873'], [`Spent in ${month}`, p => day(p).startsWith(month), '#2f4f6b']].map(([l, test, c]) =>
         <div key={l} style={{ background: c }}><span>{l}<b>{rs(add(list.filter(test), p => +p.cost || 0))}</b></span></div>)}</div></div>; })}
     <section className="card"><h2>Purchase a new drink</h2><form onSubmit={create}>
-      <label>Category<select value={f.type} onChange={e => setF({ ...f, type: e.target.value })}><option value="soft drink">Soft drink</option><option value="alcohol">Beer</option></select></label>{field(f, setF, 'name', 'Name', 'text')}{field(f, setF, 'qty', 'Bottles bought')}{field(f, setF, 'reorder_at', 'Warn me at')}{field(f, setF, 'buy_price', 'Buy price')}{field(f, setF, 'price', 'Sell price')}{field(f, setF, 'supplier', 'Supplier', 'text')}<p>Total: <b>{rs(+f.qty * +f.buy_price)}</b></p><button>Purchase and add</button></form></section>
+      <label>Category<select value={f.type} onChange={e => setF({ ...f, type: e.target.value })}><option value="soft drink">Soft drink</option><option value="alcohol">Beer</option></select></label><CatPick key={ver} value={f} onChange={setF}/>{field(f, setF, 'name', 'Name', 'text')}{field(f, setF, 'qty', 'Bottles bought')}{field(f, setF, 'reorder_at', 'Warn me at')}{field(f, setF, 'buy_price', 'Buy price')}{field(f, setF, 'price', 'Sell price')}{field(f, setF, 'supplier', 'Supplier', 'text')}<p>Total: <b>{rs(+f.qty * +f.buy_price)}</b></p><button>Purchase and add</button></form></section>
     <section className="card"><label>Week and month of<input type="date" value={date} onChange={e => e.target.value && setDate(e.target.value)}/></label>
       {table(['Period', 'Bought', 'Purchase cost', 'Sold', 'Sales', 'Estimated profit'], periods.map(([label, range, test]) => {
         const b = mine.filter(p => test(p.created?.slice(0, 10) || '')), s = sales.filter(x => test(x.day));
@@ -71,5 +74,6 @@ export default function Drinks() {
       {field(r, setR, 'qty', 'Bottles received')}{field(r, setR, 'supplier', 'Supplier', 'text')}{field(r, setR, 'unit_cost', 'Price per bottle')}
       <p>Total: <b>{rs(+r.qty * +r.unit_cost)}</b></p><button>Add stock</button></form></section>
     <section className="card"><h2>Deliveries this month</h2>{table(['Date and time', 'Drink', 'Supplier', 'Bottles', 'Price each', 'Total'], mine.filter(p => p.created?.startsWith(date.slice(0, 7))).reverse().map(p =>
-      <tr key={p.id}><td>{p.created.replace('T', ' ')}</td><td>{p.item}</td><td>{p.supplier || '-'}</td><td>{p.qty}</td><td>{p.unit_cost ? rs(+p.unit_cost) : '-'}</td><td>{rs(+p.cost || 0)}</td></tr>))}</section></>;
+      <tr key={p.id}><td>{p.created.replace('T', ' ')}</td><td>{p.item}</td><td>{p.supplier || '-'}</td><td>{p.qty}</td><td>{p.unit_cost ? rs(+p.unit_cost) : '-'}</td><td>{rs(+p.cost || 0)}</td></tr>))}</section>
+    <MenuCats onSaved={() => { setVer(v => v + 1); load(); }}/></>;
 }

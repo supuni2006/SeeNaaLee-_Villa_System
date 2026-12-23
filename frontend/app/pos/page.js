@@ -12,7 +12,7 @@ export default function POS() {
   const [cats, setCats] = useState([]), [sub, setSub] = useState('all');
   useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(''), 5000); return () => clearTimeout(t); }, [msg]);
   const change = (id, n) => setCart(old => { const c = { ...old, [id]: (old[id] || 0) + n }; if (c[id] < 1) delete c[id]; return c; });
-  const load = () => { api('/inventory').then(setInv); return api('/orders').then(o => setOrders(o)); };
+  const load = () => { api('/inventory').then(setInv); return api('/orders').then(o => setOrders(o.filter(x => !x.place.startsWith('Outsourcing')))); };
   useEffect(() => { api('/menu').then(setMenu); api('/categories').then(setCats);
     api('/places').then(setPlaces);
     api('/me').then(u => { setMe(u); if (u.role === 'admin') api('/staff-accounts').then(setTeam); });

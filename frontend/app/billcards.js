@@ -3,14 +3,14 @@ import { useEffect, useState } from 'react';
 import { makeInvoice } from './invoice';
 import { api } from './api';
 const rs = n => 'Rs. ' + (+n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
-const label = i => i.sub ? `${i.sub} - ${i.name}` : i.name;
+const label = i => i.sub || i.name;
 const nos = c => c.nos.map(n => '#' + String(n).padStart(2, '0')).join(', ');
 const totals = c => [['Food and drinks', c.fnb], ['Service charge (10%)', c.service], ['Taxes', c.tax], ['Total', c.total]].filter(l => l[1]);
 const lines = c => [`Orders ${nos(c)}`, `${c.place} ${c.customer}`, c.time.replace('T', ' '),
   ...c.items.map(i => `${i.qty} x ${label(i)}: ${rs(i.qty * i.price)}`), ...totals(c).map(([l, v]) => `${l}: ${rs(v)}`), ...(c.room ? ['Room charges are not included'] : [])];
-export default function BillCards() {
+export default function BillCards({ only = '' }) {
   const [cards, setCards] = useState([]), [phones, setPhones] = useState({}), [show, setShow] = useState('unpaid'), [method, setMethod] = useState('cash'), [msg, setMsg] = useState('');
-  const load = () => api('/bill-cards').then(setCards).catch(e => setMsg(e.message));
+  const load = () => api('/bill-cards').then(all => setCards(all.filter(c => c.place.startsWith(only)))).catch(e => setMsg(e.message));
   useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, []);
   function whatsapp(c) {
     let p = (phones[c.key] ?? c.phone).replace(/\D/g, ''); if (p.startsWith('0')) p = '94' + p.slice(1);
@@ -29,7 +29,7 @@ export default function BillCards() {
   const stateOf = c => c.cancelled ? 'cancelled' : c.paid ? 'paid' : 'unpaid';
   const serve = async c => { for (const id of c.ids) await api('/orders', { id, status: 'served' }); };
   async function act(job, next) { try { await job(); setShow(next); setMsg(''); load(); } catch (e) { setMsg(e.message); load(); } }
-  const pay = c => confirm(`${c.ready ? '' : 'Mark as served and '}record ${rs(c.total)} paid by ${method}?`) && act(async () => { if (!c.ready) await serve(c); await api('/pay/table/' + encodeURIComponent(c.place), { method }); }, 'paid');
+  const pay = c => confirm(`${c.ready ? '' : 'Mark as served and '}record ${rs(c.total)} paid by ${method}?`) && act(async () => { if (!c.ready) await serve(c); await api('/pay/table/' + encodeURIComponent(c.place), { method, ids: c.ids }); }, 'paid');
   const cancel = c => confirm(`Cancel orders ${nos(c)}? Stock will be returned.`) && act(() => api('/cancel-bill', { ids: c.ids }), 'cancelled');
   const list = cards.filter(c => stateOf(c) === show);
   return <section className="card"><h2>Customer bills</h2>
