@@ -9,7 +9,7 @@ KEY = os.environ["ADMIN_KEY"]
 db = sqlite3.connect("villa.db", check_same_thread=False)
 db.execute("create table if not exists d(id integer primary key, kind text, data text)")
 lock = threading.RLock()
-KINDS = {"rooms","reservations","tables","menu","orders","events","inventory","purchases","payments"}
+KINDS = {"expenses","rooms","reservations","tables","menu","orders","events","inventory","purchases","payments"}
 
 def all_(k):
     with lock:
@@ -27,13 +27,28 @@ def stamp(k, x):
     if x.get("status") == "served" and not x.get("served_at"): x.update(served_by=WHO.get(), served_at=t)
     if x.get("paid") and not x.get("paid_at"): x.update(paid_by=WHO.get(), paid_at=t)
 
+db.execute("create table if not exists seq(kind text primary key, n integer)")
+def next_no(k):
+    with lock, db:
+        row = db.execute("select n from seq where kind=?", (k,)).fetchone()
+        n = (row[0] if row else 0) + 1
+        db.execute("insert or replace into seq values(?,?)", (k, n))
+    return n
+
 def save(k, x):
+    if k in ("orders", "payments") and not x.get("id"): x["no"] = next_no(k)
     stamp(k, x)
     i = x.pop("id", None)
     with lock, db:
         if i: db.execute("update d set data=? where id=? and kind=?", (json.dumps(x), i, k))
         else: i = db.execute("insert into d(kind,data) values(?,?)", (k, json.dumps(x))).lastrowid
     return {**x, "id": i}
+
+for k in ("orders", "payments"):
+    for x in sorted(all_(k), key=lambda r: r["id"]):
+        if "no" not in x:
+            i = x.pop("id"); x["no"] = next_no(k)
+            with db: db.execute("update d set data=? where id=?", (json.dumps(x), i))
 def fail(m): raise HTTPException(400, m)
 def now(): return dt.datetime.now().isoformat(timespec="minutes")
 def today(): return dt.date.today().isoformat()
@@ -66,9 +81,9 @@ async def check(request: Request, x_key: str = Header("")):
     if x_key == KEY: return {"role": "admin", "name": "Admin"}
     s = next((s for s in all_("staff") if s["id"] == SESSIONS.get(x_key)), None)
     if not s: raise HTTPException(401, "Please log in again")
-    me = {"role": "staff", "name": s["name"], "id": s["id"]}
+    me = {"role": "staff", "name": s["name"]}
     call = (request.method, request.url.path)
-    if call in {("GET", p) for p in ("/me", "/places", "/menu", "/orders", "/inventory")} or call == ("POST", "/order"): return me
+    if call in {("GET", p) for p in ("/me", "/places", "/bill-cards", "/menu", "/orders", "/inventory")} or call == ("POST", "/order"): return me
     if call[1].startswith(("/bill/table/", "/pay/table/")): return me
     if call == ("POST", "/orders"):
         b = await request.json()
@@ -81,7 +96,7 @@ async def admin(request: Request, x_key: str = Header("")):
     return user
 
 app = FastAPI()
-app.add_middleware(CORSMiddleware, allow_origins=os.getenv("WEB_ORIGIN","http://localhost:3000,http://localhost:3001").split(","), allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=[os.getenv("WEB_ORIGIN","http://localhost:3000")], allow_methods=["*"], allow_headers=["*"])
 
 @app.get("/public/rooms")
 def free(check_in: str, check_out: str):
@@ -119,6 +134,9 @@ def order(b: dict = Body(...)):
         if b["place"].startswith("Room "):
             res = next((r for r in all_("reservations") if r["room"] == b["place"][5:] and r["status"]=="in"), None) or fail("No guest is checked in to that room")
         menu = {m["id"]: m for m in all_("menu")}
+        customer = str(b.get("customer", "")).strip()[:60]
+        assign = b.get("assign", "") if WHO.get() == "Admin" else ""
+        if assign and not any(s["name"] == assign for s in all_("staff")): fail("Choose a staff member")
         groups = {}
         for i, q in b["items"].items():
             m, q = menu[int(i)], int(q)
@@ -129,7 +147,7 @@ def order(b: dict = Body(...)):
             for it in items:
                 s = next((x for x in all_("inventory") if x["name"] == it["stock"]), None)
                 if s: s["qty"] = float(s["qty"]) - it["qty"]; save("inventory", s)
-            save("orders", {"type": cat, "place": b["place"], "res": res and res["id"], "items": items,
+            save("orders", {"customer": customer, "assigned_to": assign, "type": cat, "place": b["place"], "res": res and res["id"], "items": items,
               "covers": int(b.get("covers") or 0) if n == 0 else 0, "status": "new", "paid": False, "created": now()})
     return {"ok": True}
 
@@ -187,6 +205,7 @@ def staff_add(b: dict = Body(...)):
     if not name or not re.fullmatch(r"[a-z0-9]{3,20}", user): fail("Enter a name, and a username of 3 to 20 letters or numbers")
     if len(pw) < 6: fail("Password needs at least 6 characters")
     with lock:
+        if name.lower() == "admin" or any(s["name"].lower() == name.lower() for s in all_("staff")): fail("Use a different name")
         if any(s["username"] == user for s in all_("staff")): fail("That username is taken")
         salt = secrets.token_hex(16)
         save("staff", {"name": name, "username": user, "salt": salt, "hash": hashed(pw, salt)})
@@ -197,6 +216,42 @@ def staff_remove(i: int):
     with lock, db: db.execute("delete from d where id=? and kind='staff'", (i,))
     return {"ok": True}
 
+@app.get("/bill-cards")
+def bill_cards(user: dict = Depends(admin)):
+    groups = {}
+    for o in all_("orders") + all_("cancelled"):
+        paid = (o.get("paid_at") or f"old{o['id']}") if o["paid"] else ""
+        if o.get("cancelled_at"): paid = "x" + o["cancelled_at"]
+        groups.setdefault((o.get("res"), o["place"], paid), []).append(o)
+    guests = {r["id"]: (r["guest"], r["phone"]) for r in all_("reservations")}
+    cards = []
+    for (res, place, paid), rows in groups.items():
+        if user["role"] == "staff" and not any(user["name"] in (o.get("taken_by"), o.get("assigned_to"), o.get("served_by")) for o in rows): continue
+        fnb = sum(i["qty"] * i["price"] for o in rows for i in o["items"])
+        service = round(fnb * .10, 2)
+        tax = round((fnb + service) * float(os.getenv("TAX_PERCENT", "0")) / 100, 2)
+        guest, phone = guests.get(res, ("", ""))
+        cards.append({"key": f"{res}-{place}-{paid}", "place": place, "room": bool(res), "paid": bool(paid) and not paid.startswith("x"), "cancelled": paid.startswith("x"), "ids": [o["id"] for o in rows],
+            "ready": all(o["status"] == "served" for o in rows),
+            "time": paid.lstrip("x") if paid and not paid.startswith("old") else max(o["created"] for o in rows),
+            "customer": ", ".join(sorted({o.get("customer") for o in rows if o.get("customer")})) or guest, "phone": phone,
+            "nos": [o.get("no", o["id"]) for o in rows], "items": [i for o in rows for i in o["items"]],
+            "fnb": fnb, "service": service, "tax": tax, "total": fnb + service + tax})
+    cards.sort(key=lambda x: x["time"], reverse=True)
+    return [x for x in cards if not x["paid"]] + [x for x in cards if x["paid"]][:40]
+
+@app.post("/cancel-bill", dependencies=[Depends(admin)])
+def cancel_bill(b: dict = Body(...)):
+    with lock:
+        for o in [o for o in all_("orders") if o["id"] in b.get("ids", []) and not o["paid"]]:
+            for it in o["items"]:
+                st = next((s for s in all_("inventory") if s["name"] == it.get("stock")), None)
+                if st: st["qty"] = float(st["qty"]) + it["qty"]; save("inventory", st)
+            o.update(cancelled_at=now(), cancelled_by=WHO.get())
+            i = o.pop("id")
+            with db: db.execute("update d set kind='cancelled', data=? where id=?", (json.dumps(o), i))
+    return {"ok": True}
+
 @app.get("/{kind}", dependencies=[Depends(admin)])
 def index(kind: str): return all_(kind) if kind in KINDS else fail("Unknown list")
 
@@ -204,12 +259,7 @@ def index(kind: str): return all_(kind) if kind in KINDS else fail("Unknown list
 def upsert(kind: str, x: dict = Body(...)):
     if kind not in KINDS - {"orders","payments"} and not (kind=="orders" and x.get("id")): fail("Not allowed")
     with lock:
-        to = x.pop("pass_to", None) if kind == "orders" else None
         if x.get("id"): x = {**get(kind, x["id"]), **x}
-        if to:
-            s = next((s for s in all_("staff") if s["id"] == int(to)), None) or fail("No such staff member")
-            if x["status"] == "served": fail("This order is already served")
-            x["passes"] = x.get("passes", []) + [{"staff_id": s["id"], "name": s["name"], "by": WHO.get(), "at": now()}]
         if kind == "reservations": return reserve(x)
         if kind == "events":
             if any(e["hall"]==x["hall"] and e["date"]==x["date"] and e["id"]!=x.get("id") for e in all_("events")): fail("Hall is already booked that day")
@@ -233,5 +283,8 @@ def delete(kind: str, i: int):
             fail("This room has an active reservation")
         if kind == "reservations" and any(o["res"] == i and not o["paid"] for o in all_("orders")):
             fail("This reservation has unpaid orders")
+        if kind == "purchases":
+            st = next((t for t in all_("inventory") if t["name"] == x["item"]), None)
+            if st: st["qty"] = max(0, float(st["qty"]) - float(x["qty"])); save("inventory", st)
         with db: db.execute("delete from d where id=? and kind=?", (i, kind))
     return {"ok": True}
