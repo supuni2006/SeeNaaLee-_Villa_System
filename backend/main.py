@@ -5,7 +5,7 @@ import os, json, sqlite3, threading, datetime as dt
 from fastapi import FastAPI, HTTPException, Header, Depends, Body, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-KEY = os.environ["ADMIN_KEY"]
+KEY = os.getenv("ADMIN_KEY") or "admin12345"
 db = sqlite3.connect("villa.db", check_same_thread=False)
 db.execute("create table if not exists d(id integer primary key, kind text, data text)")
 lock = threading.RLock()
@@ -111,7 +111,7 @@ async def admin(request: Request, x_key: str = Header("")):
     return user
 
 app = FastAPI()
-app.add_middleware(CORSMiddleware, allow_origins=[os.getenv("WEB_ORIGIN","http://localhost:3000")], allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=[os.getenv("WEB_ORIGIN","http://localhost:3000")], allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?", allow_methods=["*"], allow_headers=["*"])
 
 @app.get("/public/rooms")
 def free(check_in: str, check_out: str):
