@@ -9,7 +9,7 @@ KEY = os.environ["ADMIN_KEY"]
 db = sqlite3.connect("villa.db", check_same_thread=False)
 db.execute("create table if not exists d(id integer primary key, kind text, data text)")
 lock = threading.RLock()
-KINDS = {"expenses","rooms","reservations","tables","menu","orders","events","inventory","purchases","payments"}
+KINDS = {"expenses","rooms","reservations","tables","menu","orders","events","inventory","purchases","payments","categories"}
 
 def all_(k):
     with lock:
@@ -60,6 +60,20 @@ if not all_("rooms"):
     for n,c,p in [("Rice and curry","food",1500),("Chicken kottu","food",1800),("Lime juice","bar",600),("Mojito","bar",1600)]:
         save("menu", {"name": n, "category": c, "price": p, "stock": ""})
 
+def queue_of(group):
+    return next((c["queue"] for c in all_("categories") if not c["parent"] and c["name"] == group), "bar")
+def auto_group(kind):
+    return {"alcohol": "Beer", "food": "Food"}.get(kind, "Soft drinks")
+
+if not all_("categories"):
+    for n, qu in [("Beer", "bar"), ("Food", "food"), ("Soft drinks", "bar")]:
+        save("categories", {"name": n, "parent": "", "queue": qu})
+for m in all_("menu"):
+    if not m.get("group"):
+        s = next((x for x in all_("inventory") if x["name"] == m.get("stock")), {})
+        g = "Food" if m["category"] == "food" else auto_group(s.get("type"))
+        save("menu", {**m, "group": g, "sub": ""})
+
 def reserve(r):
     with lock:
         try: a, b = dt.date.fromisoformat(r["check_in"]), dt.date.fromisoformat(r["check_out"])
@@ -83,7 +97,7 @@ async def check(request: Request, x_key: str = Header("")):
     if not s: raise HTTPException(401, "Please log in again")
     me = {"role": "staff", "name": s["name"]}
     call = (request.method, request.url.path)
-    if call in {("GET", p) for p in ("/me", "/places", "/bill-cards", "/menu", "/orders", "/inventory")} or call == ("POST", "/order"): return me
+    if call in {("GET", p) for p in ("/categories", "/me", "/places", "/bill-cards", "/menu", "/orders", "/inventory")} or call == ("POST", "/order"): return me
     if call[1].startswith(("/bill/table/", "/pay/table/")): return me
     if call == ("GET", "/reservations") or (call == ("POST", "/reservations") and "id" not in await request.json()): return me
     if call == ("POST", "/orders"):
@@ -142,7 +156,7 @@ def order(b: dict = Body(...)):
         for i, q in b["items"].items():
             m, q = menu[int(i)], int(q)
             if q < 1: fail("Quantity must be at least 1")
-            groups.setdefault(m["category"], []).append({"name": m["name"], "qty": q, "price": float(m["price"]), "stock": m.get("stock")})
+            groups.setdefault(m["category"], []).append({"name": m["name"], "qty": q, "price": float(m["price"]), "stock": m.get("stock"), "sub": m.get("sub", "")})
         if not groups: fail("Add at least one item")
         for n, (cat, items) in enumerate(groups.items()):
             for it in items:
@@ -274,10 +288,18 @@ def upsert(kind: str, x: dict = Body(...)):
             s["qty"] = float(s["qty"]) + float(x["qty"]); save("inventory", s); x["created"] = now()
         sell = kind == "inventory" and float(x.get("price") or 0) > 0
         if sell: x["group"] = "soft drink"
+        if kind == "categories":
+            x["name"] = str(x.get("name", "")).strip()[:40]
+            x.setdefault("parent", "")
+            if not x["name"]: fail("Enter a name")
+            if any(c["name"].lower() == x["name"].lower() and c["parent"] == x["parent"] for c in all_(kind)): fail("That name already exists")
+            x["queue"] = queue_of(x["parent"]) if x["parent"] else x.get("queue", "food")
+        if kind == "menu" and x.get("group"): x["category"] = queue_of(x["group"])
         y = save(kind, x)
         if sell:
-            m = next((m for m in all_("menu") if m["name"].lower() == y["name"].lower()), {"category": "bar"})
-            save("menu", {**m, "name": y["name"], "price": float(y["price"]), "stock": y["name"]})
+            m = next((m for m in all_("menu") if m["name"].lower() == y["name"].lower()), {})
+            g = y.get("cat") or m.get("group") or auto_group(y.get("type"))
+            save("menu", {**m, "name": y["name"], "price": float(y["price"]), "stock": y["name"], "group": g, "sub": y.get("sub", m.get("sub", "")), "category": queue_of(g)})
         return y
 
 @app.post("/delete/{kind}/{i}", dependencies=[Depends(admin)])
@@ -289,6 +311,10 @@ def delete(kind: str, i: int):
             fail("This room has an active reservation")
         if kind == "reservations" and any(o["res"] == i and not o["paid"] for o in all_("orders")):
             fail("This reservation has unpaid orders")
+        if kind == "categories":
+            used = lambda m: m.get("sub") == x["name"] and m.get("group") == x["parent"] if x["parent"] else m.get("group") == x["name"]
+            if any(used(m) for m in all_("menu")) or any(c["parent"] == x["name"] for c in all_(kind)):
+                fail("Move its items and subcategories first")
         if kind == "purchases":
             st = next((t for t in all_("inventory") if t["name"] == x["item"]), None)
             if st: st["qty"] = max(0, float(st["qty"]) - float(x["qty"])); save("inventory", st)

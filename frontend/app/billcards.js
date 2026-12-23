@@ -3,10 +3,11 @@ import { useEffect, useState } from 'react';
 import { makeInvoice } from './invoice';
 import { api } from './api';
 const rs = n => 'Rs. ' + (+n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
+const label = i => i.sub ? `${i.sub} - ${i.name}` : i.name;
 const nos = c => c.nos.map(n => '#' + String(n).padStart(2, '0')).join(', ');
 const totals = c => [['Food and drinks', c.fnb], ['Service charge (10%)', c.service], ['Taxes', c.tax], ['Total', c.total]].filter(l => l[1]);
 const lines = c => [`Orders ${nos(c)}`, `${c.place} ${c.customer}`, c.time.replace('T', ' '),
-  ...c.items.map(i => `${i.qty} x ${i.name}: ${rs(i.qty * i.price)}`), ...totals(c).map(([l, v]) => `${l}: ${rs(v)}`), ...(c.room ? ['Room charges are not included'] : [])];
+  ...c.items.map(i => `${i.qty} x ${label(i)}: ${rs(i.qty * i.price)}`), ...totals(c).map(([l, v]) => `${l}: ${rs(v)}`), ...(c.room ? ['Room charges are not included'] : [])];
 export default function BillCards() {
   const [cards, setCards] = useState([]), [phones, setPhones] = useState({}), [show, setShow] = useState('unpaid'), [method, setMethod] = useState('cash'), [msg, setMsg] = useState('');
   const load = () => api('/bill-cards').then(setCards).catch(e => setMsg(e.message));
@@ -38,7 +39,7 @@ export default function BillCards() {
     <div className="bills">{list.map(c => <article className="bill" key={c.key}>
       <header><img src="/logo.png" alt="" /><div><b>{c.place}</b><br/><small>{nos(c)}</small></div><em style={{ textTransform: 'capitalize', color: c.cancelled ? '#c0392b' : undefined }}>{stateOf(c)}</em></header>
       <p>{c.customer}<br/><small>{c.time.replace('T', ' ')}</small></p>
-      {c.items.map((i, n) => <p className="row" key={n}>{i.qty}× {i.name}<span>{rs(i.qty * i.price)}</span></p>)}
+      {c.items.map((i, n) => <p className="row" key={n}>{i.qty}× {label(i)}<span>{rs(i.qty * i.price)}</span></p>)}
       {totals(c).map(([l, v]) => <p className="row" key={l}>{l}<b>{rs(v)}</b></p>)}
       {c.room && <small>Room charges are not included</small>}
       <div className="noprint"><input type="tel" aria-label="Customer phone" placeholder="Customer phone" value={phones[c.key] ?? c.phone} onChange={e => setPhones({ ...phones, [c.key]: e.target.value })}/>

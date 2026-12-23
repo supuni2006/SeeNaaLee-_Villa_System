@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import CatPick from '../catpick';
 const TYPES = ['kitchenware', 'cleaning', 'linen', 'furniture', 'food', 'soft drink', 'alcohol', 'other'];
 const UNITS = ['piece', 'set', 'pack', 'bottle', 'can', 'kg', 'litre'];
 const blank = { name: '', type: 'kitchenware', unit: 'piece', qty: '', unit_cost: '', supplier: '', reorder_at: '0', price: '0' };
@@ -19,7 +20,7 @@ export default function Inventory() {
   function buy(e) {
     e.preventDefault();
     run(async () => {
-      const item = known || await api('/inventory', { name: f.name.trim(), type: f.type, group: f.type, unit: f.unit, qty: 0, reorder_at: +f.reorder_at, price: +f.price, buy_price: +f.unit_cost, supplier: f.supplier });
+      const item = known || await api('/inventory', { name: f.name.trim(), type: f.type, group: f.type, unit: f.unit, qty: 0, reorder_at: +f.reorder_at, price: +f.price, cat: f.cat, sub: f.sub, buy_price: +f.unit_cost, supplier: f.supplier });
       await api('/purchases', { item: item.name, qty: +f.qty, unit_cost: +f.unit_cost, cost: +f.qty * +f.unit_cost, supplier: f.supplier });
       if (known) await api('/inventory', { id: known.id, buy_price: +f.unit_cost, supplier: f.supplier });
       setF(blank);
@@ -41,11 +42,11 @@ export default function Inventory() {
     <div className="stats">{[['Spent today', buys.filter(p => day(p) === today), '#3e6381'], ['Spent this week', buys.filter(p => day(p) >= iso(monday)), '#379873'], [`Spent in ${month}`, inMonth, '#2f4f6b']].map(([l, list, c]) => <div key={l} style={{ background: c }}><span>{l}<b>{rs(total(list))}</b></span></div>)}</div>
     <section className="card"><h2>Add a purchase</h2><form onSubmit={buy}>
       <label>Item<input list="items" required placeholder="Plates, glasses, brooms" value={f.name} onChange={e => setF({ ...f, name: e.target.value })}/><datalist id="items">{items.map(x => <option key={x.id} value={x.name}/>)}</datalist></label>
-      {!known && <>{select(f, setF, 'type', 'Category', TYPES)}{select(f, setF, 'unit', 'Unit', UNITS)}{input(f, setF, 'reorder_at', 'Warn me at')}{input(f, setF, 'price', 'Selling price (0 if not sold)')}</>}
+      {!known && <>{select(f, setF, 'type', 'Category', TYPES)}{select(f, setF, 'unit', 'Unit', UNITS)}{input(f, setF, 'reorder_at', 'Warn me at')}{input(f, setF, 'price', 'Selling price (0 if not sold)')}<CatPick value={f} onChange={setF}/></>}
       {input(f, setF, 'qty', 'How many')}{input(f, setF, 'unit_cost', 'Price each')}{input(f, setF, 'supplier', 'Supplier', 'text')}
       <p>Total: <b>{rs(+f.qty * +f.unit_cost)}</b></p><button>Save purchase</button></form></section>
     {edit && <section className="card"><h2>Edit {edit.name}</h2><form onSubmit={e => { e.preventDefault(); run(async () => { await api('/inventory', edit); setEdit(); }, 'Item updated'); }}>
-      {select(edit, setEdit, 'type', 'Category', TYPES)}{select(edit, setEdit, 'unit', 'Unit', UNITS)}{input(edit, setEdit, 'qty', 'In stock')}{input(edit, setEdit, 'reorder_at', 'Warn me at')}{input(edit, setEdit, 'price', 'Selling price')}<button>Save changes</button><button type="button" onClick={() => setEdit()}>Cancel</button></form></section>}
+      {select(edit, setEdit, 'type', 'Category', TYPES)}{select(edit, setEdit, 'unit', 'Unit', UNITS)}{input(edit, setEdit, 'qty', 'In stock')}{input(edit, setEdit, 'reorder_at', 'Warn me at')}{input(edit, setEdit, 'price', 'Selling price')}<CatPick value={edit} onChange={setEdit}/><button>Save changes</button><button type="button" onClick={() => setEdit()}>Cancel</button></form></section>}
     <section className="card"><h2>Stock now</h2><select aria-label="Show category" value={show} onChange={e => setShow(e.target.value)}><option value="all">All categories</option>{TYPES.map(t => <option key={t}>{t}</option>)}</select>
       {table(['Item', 'Category', 'In stock', 'Price each', 'Total spent', ''], shown.map(x => <tr key={x.id} className={+x.qty <= +x.reorder_at ? 'low' : ''}><td>{x.name}</td><td>{typeOf(x)}</td><td>{x.qty} {UNITS.includes(x.unit) ? x.unit : ''}</td><td>{x.buy_price ? rs(x.buy_price) : '-'}</td><td>{rs(total(buys.filter(p => p.item === x.name)))}</td>
         <td><button onClick={() => used(x)}>Used or broken</button><button onClick={() => setEdit({ ...x, type: typeOf(x) })}>Edit</button><button onClick={() => confirm(`Delete ${x.name}?`) && run(() => api(`/delete/inventory/${x.id}`, {}), 'Item deleted')}>Delete</button></td></tr>))}</section>
